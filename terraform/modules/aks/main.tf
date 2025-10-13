@@ -6,10 +6,10 @@ resource "azurerm_kubernetes_cluster" "my_aks" {
 
 # Enable the cluster’s OIDC issuer so Kubernetes service account tokens can be
 # validated by Entra ID. Required for Azure AD Workload Identity. Safe to enable.
-  oidc_issuer_enabled       = true
+  oidc_issuer_enabled       = var.oidc_issuer_enabled
 
 # Lets pods assume a User Assigned Managed Identity via a ServiceAccount annotation—no secrets needed.
-  workload_identity_enabled = true
+  workload_identity_enabled = var.workload_identity_enabled
 
   sku_tier                 = var.sku_tier                       
   private_cluster_enabled  = var.private_cluster_enabled         
