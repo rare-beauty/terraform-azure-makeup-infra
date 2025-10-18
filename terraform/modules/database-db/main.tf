@@ -59,7 +59,7 @@ resource "azurerm_postgresql_flexible_server_database" "pg_db" {
   name      = var.db_name
   server_id = azurerm_postgresql_flexible_server.pg[0].id
   charset   = "UTF8"
-  collation = "en_US.UTF8"
+  collation = "en_US.utf8"
 }
 
 ################################
