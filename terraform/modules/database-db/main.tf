@@ -29,9 +29,9 @@ resource "azurerm_postgresql_flexible_server" "pg" {
   backup_retention_days = var.pg_backup_retention_days
   zone                  = var.pg_zone
 
-  administrator_login            = var.pg_admin_username
-  administrator_password         = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
-  public_network_access_enabled  = var.pg_public_access_enabled
+  administrator_login           = var.pg_admin_username
+  administrator_password        = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
+  public_network_access_enabled = var.pg_public_access_enabled
 
   # Provider-tolerant HA: use a block only when enabled
   dynamic "high_availability" {
@@ -53,7 +53,6 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "pg_allow_all" {
   end_ip_address   = "255.255.255.255"
 }
 
-# ✅ Correct resource type
 resource "azurerm_postgresql_flexible_server_database" "pg_db" {
   count     = var.db_engine == "postgres" ? 1 : 0
   name      = var.db_name
@@ -129,7 +128,6 @@ resource "azurerm_cosmosdb_account" "cos" {
     failover_priority = 0
   }
 
-  # (Do not set enable_free_tier here to avoid provider-compat issues)
   public_network_access_enabled = var.cosmos_public_network_access_enabled
   tags                          = var.tags
 }
@@ -149,7 +147,7 @@ locals {
   pg_password  = var.pg_admin_password  != null ? var.pg_admin_password  : try(random_password.pg_admin[0].result, null)
   sql_password = var.sql_admin_password != null ? var.sql_admin_password : try(random_password.sql_admin[0].result, null)
 
-  # Postgres (use format())
+  # Postgres
   pg_conn = var.db_engine == "postgres" ? format(
     "Host=%s;Port=5432;Database=%s;User Id=%s;Password=%s;Ssl Mode=Require",
     azurerm_postgresql_flexible_server.pg[0].fqdn,
@@ -158,7 +156,7 @@ locals {
     local.pg_password
   ) : null
 
-  # MSSQL (use format())
+  # MSSQL
   sql_conn = var.db_engine == "mssql" ? format(
     "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
     azurerm_mssql_server.sql[0].fully_qualified_domain_name,
@@ -167,17 +165,13 @@ locals {
     local.sql_password
   ) : null
 
-  # Cosmos (guard references so we don't index when count = 0)
+  # Cosmos (guarded so we don't index when count = 0)
   cosmos_key  = var.db_engine == "cosmos_mongo" ? try(azurerm_cosmosdb_account.cos[0].primary_key, null) : null
-  cosmos_host = var.db_engine == "cosmos_mongo" ? format(
-    "%s.mongo.cosmos.azure.com:10255",
-    azurerm_cosmosdb_account.cos[0].name
-  ) : null
+  cosmos_host = var.db_engine == "cosmos_mongo" ? format("%s.mongo.cosmos.azure.com:10255", azurerm_cosmosdb_account.cos[0].name) : null
 
   cosmos_conn = var.db_engine == "cosmos_mongo" ? (
     local.cosmos_key != null && local.cosmos_host != null
-      ? format("mongodb://:%s@%s/%s?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=%s",
-               local.cosmos_key, local.cosmos_host, var.db_name, var.name_prefix)
+      ? format("mongodb://:%s@%s/%s?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=%s", local.cosmos_key, local.cosmos_host, var.db_name, var.name_prefix)
       : null
   ) : null
 
@@ -185,11 +179,10 @@ locals {
 }
 
 ############################
-# Store in Key Vault
+# Store in Key Vault  ✅ FIXED (no count)
 ############################
 
 resource "azurerm_key_vault_secret" "db_connection" {
-  count        = local.selected_conn != null ? 1 : 0
   name         = var.kv_secret_name
   value        = local.selected_conn
   key_vault_id = var.key_vault_id

@@ -14,16 +14,10 @@ output "connection_string" {
 }
 
 # Key Vault secret ID (only when the secret was created)
-output "kv_secret_id" {
-  value       = length(azurerm_key_vault_secret.db_connection) > 0 ? azurerm_key_vault_secret.db_connection[0].id : null
-  description = "ID of the stored DB connection string secret (if created)."
-}
+output "kv_secret_id"   { value = azurerm_key_vault_secret.db_connection.id }
 
 # Key Vault secret name (only when the secret was created)
-output "kv_secret_name" {
-  value       = length(azurerm_key_vault_secret.db_connection) > 0 ? azurerm_key_vault_secret.db_connection[0].name : null
-  description = "Name of the stored DB connection string secret (if created)."
-}
+output "kv_secret_name" { value = azurerm_key_vault_secret.db_connection.name }
 
 # Helpful per-engine refs (null when not applicable)
 output "postgres_server_fqdn" {
