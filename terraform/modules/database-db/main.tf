@@ -29,16 +29,16 @@ resource "azurerm_postgresql_flexible_server" "pg" {
   backup_retention_days = var.pg_backup_retention_days
   zone                  = var.pg_zone
 
-  administrator_login              = var.pg_admin_username
-  administrator_password           = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
-  public_network_access_enabled    = var.pg_public_access_enabled
+  administrator_login            = var.pg_admin_username
+  administrator_password         = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
+  public_network_access_enabled  = var.pg_public_access_enabled
 
   # Provider-tolerant HA: use a block only when enabled
   dynamic "high_availability" {
     for_each = var.pg_high_availability != "Disabled" ? [1] : []
     content {
-      mode                        = var.pg_high_availability
-      standby_availability_zone   = var.pg_zone
+      mode                      = var.pg_high_availability
+      standby_availability_zone = var.pg_zone
     }
   }
 
@@ -149,28 +149,35 @@ locals {
   pg_password  = var.pg_admin_password  != null ? var.pg_admin_password  : try(random_password.pg_admin[0].result, null)
   sql_password = var.sql_admin_password != null ? var.sql_admin_password : try(random_password.sql_admin[0].result, null)
 
-  # Postgres (NOTE: updated reference to the corrected resource)
-  pg_conn = var.db_engine == "postgres" ? (
-    "Host=${azurerm_postgresql_flexible_server.pg[0].fqdn};" +
-    "Port=5432;Database=${azurerm_postgresql_flexible_server_database.pg_db[0].name};" +
-    "User Id=${var.pg_admin_username};Password=${local.pg_password};Ssl Mode=Require"
+  # Postgres (use format())
+  pg_conn = var.db_engine == "postgres" ? format(
+    "Host=%s;Port=5432;Database=%s;User Id=%s;Password=%s;Ssl Mode=Require",
+    azurerm_postgresql_flexible_server.pg[0].fqdn,
+    azurerm_postgresql_flexible_server_database.pg_db[0].name,
+    var.pg_admin_username,
+    local.pg_password
   ) : null
 
-  # MSSQL (ADO.NET)
-  sql_conn = var.db_engine == "mssql" ? (
-    "Server=tcp:${azurerm_mssql_server.sql[0].fully_qualified_domain_name},1433;" +
-    "Initial Catalog=${azurerm_mssql_database.sql_db[0].name};" +
-    "Persist Security Info=False;User ID=${var.sql_admin_username};" +
-    "Password=${local.sql_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+  # MSSQL (use format())
+  sql_conn = var.db_engine == "mssql" ? format(
+    "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
+    azurerm_mssql_server.sql[0].fully_qualified_domain_name,
+    azurerm_mssql_database.sql_db[0].name,
+    var.sql_admin_username,
+    local.sql_password
   ) : null
 
-  # Cosmos Mongo: build from account + primary_key (no deprecated attributes)
-  cosmos_key  = try(azurerm_cosmosdb_account.cos[0].primary_key, null)
-  cosmos_host = "${azurerm_cosmosdb_account.cos[0].name}.mongo.cosmos.azure.com:10255"
+  # Cosmos (guard references so we don't index when count = 0)
+  cosmos_key  = var.db_engine == "cosmos_mongo" ? try(azurerm_cosmosdb_account.cos[0].primary_key, null) : null
+  cosmos_host = var.db_engine == "cosmos_mongo" ? format(
+    "%s.mongo.cosmos.azure.com:10255",
+    azurerm_cosmosdb_account.cos[0].name
+  ) : null
 
   cosmos_conn = var.db_engine == "cosmos_mongo" ? (
-    local.cosmos_key != null
-      ? "mongodb://:${local.cosmos_key}@${local.cosmos_host}/${var.db_name}?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=${var.name_prefix}"
+    local.cosmos_key != null && local.cosmos_host != null
+      ? format("mongodb://:%s@%s/%s?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=%s",
+               local.cosmos_key, local.cosmos_host, var.db_name, var.name_prefix)
       : null
   ) : null
 
