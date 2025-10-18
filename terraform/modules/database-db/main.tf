@@ -33,7 +33,7 @@ resource "azurerm_postgresql_flexible_server" "pg" {
   administrator_password        = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
   public_network_access_enabled = var.pg_public_access_enabled
 
-  # Provider-tolerant HA: use a block only when enabled
+  # Only add HA block when enabled (provider-compatible)
   dynamic "high_availability" {
     for_each = var.pg_high_availability != "Disabled" ? [1] : []
     content {
@@ -62,7 +62,7 @@ resource "azurerm_postgresql_flexible_server_database" "pg_db" {
 }
 
 ################################
-# MSSQL (Azure SQL)
+# MSSQL (Azure SQL) (conditional)
 ################################
 
 resource "azurerm_mssql_server" "sql" {
@@ -104,7 +104,7 @@ resource "azurerm_mssql_database" "sql_db" {
 }
 
 #########################################
-# COSMOS DB for MongoDB
+# COSMOS DB for MongoDB (conditional)
 #########################################
 
 resource "azurerm_cosmosdb_account" "cos" {
@@ -128,6 +128,7 @@ resource "azurerm_cosmosdb_account" "cos" {
     failover_priority = 0
   }
 
+  # (Skip enable_free_tier for provider compatibility)
   public_network_access_enabled = var.cosmos_public_network_access_enabled
   tags                          = var.tags
 }
@@ -147,7 +148,6 @@ locals {
   pg_password  = var.pg_admin_password  != null ? var.pg_admin_password  : try(random_password.pg_admin[0].result, null)
   sql_password = var.sql_admin_password != null ? var.sql_admin_password : try(random_password.sql_admin[0].result, null)
 
-  # Postgres
   pg_conn = var.db_engine == "postgres" ? format(
     "Host=%s;Port=5432;Database=%s;User Id=%s;Password=%s;Ssl Mode=Require",
     azurerm_postgresql_flexible_server.pg[0].fqdn,
@@ -156,7 +156,6 @@ locals {
     local.pg_password
   ) : null
 
-  # MSSQL
   sql_conn = var.db_engine == "mssql" ? format(
     "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
     azurerm_mssql_server.sql[0].fully_qualified_domain_name,
@@ -165,7 +164,7 @@ locals {
     local.sql_password
   ) : null
 
-  # Cosmos (guarded so we don't index when count = 0)
+  # Guard Cosmos refs so we don't index when count=0
   cosmos_key  = var.db_engine == "cosmos_mongo" ? try(azurerm_cosmosdb_account.cos[0].primary_key, null) : null
   cosmos_host = var.db_engine == "cosmos_mongo" ? format("%s.mongo.cosmos.azure.com:10255", azurerm_cosmosdb_account.cos[0].name) : null
 
@@ -179,7 +178,7 @@ locals {
 }
 
 ############################
-# Store in Key Vault  ✅ FIXED (no count)
+# Store in Key Vault
 ############################
 
 resource "azurerm_key_vault_secret" "db_connection" {

@@ -154,11 +154,6 @@ variable "sql_db_zone_redundant" {
 ############################
 # Cosmos Mongo options
 ############################
-variable "cosmos_enable_free_tier" {
-  type    = bool
-  default = false
-}
-
 variable "cosmos_public_network_access_enabled" {
   type    = bool
   default = true
