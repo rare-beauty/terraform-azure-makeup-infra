@@ -19,28 +19,26 @@ resource "random_password" "sql_admin" {
 ################################
 
 resource "azurerm_postgresql_flexible_server" "pg" {
-  count               = var.db_engine == "postgres" ? 1 : 0
-  name                = var.name_prefix
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  version             = var.pg_version
-  sku_name            = var.pg_sku_name
-  storage_mb          = var.pg_storage_mb
+  count                 = var.db_engine == "postgres" ? 1 : 0
+  name                  = var.name_prefix
+  resource_group_name   = var.resource_group_name
+  location              = var.location
+  version               = var.pg_version
+  sku_name              = var.pg_sku_name
+  storage_mb            = var.pg_storage_mb
   backup_retention_days = var.pg_backup_retention_days
-  zone                = var.pg_zone
+  zone                  = var.pg_zone
 
-  administrator_login    = var.pg_admin_username
-  administrator_password = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
-  public_network_access_enabled = var.pg_public_access_enabled
+  administrator_login              = var.pg_admin_username
+  administrator_password           = coalesce(var.pg_admin_password, try(random_password.pg_admin[0].result, null))
+  public_network_access_enabled    = var.pg_public_access_enabled
 
-  # Some azurerm versions require this as a block (not an attribute).
-  # We only add the block when HA is not "Disabled".
+  # Provider-tolerant HA: use a block only when enabled
   dynamic "high_availability" {
     for_each = var.pg_high_availability != "Disabled" ? [1] : []
     content {
-      mode = var.pg_high_availability
-      # Optional; provider will ignore nulls
-      standby_availability_zone = var.pg_zone
+      mode                        = var.pg_high_availability
+      standby_availability_zone   = var.pg_zone
     }
   }
 
@@ -55,7 +53,8 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "pg_allow_all" {
   end_ip_address   = "255.255.255.255"
 }
 
-resource "azurerm_postgresql_flexible_database" "pg_db" {
+# ✅ Correct resource type
+resource "azurerm_postgresql_flexible_server_database" "pg_db" {
   count     = var.db_engine == "postgres" ? 1 : 0
   name      = var.db_name
   server_id = azurerm_postgresql_flexible_server.pg[0].id
@@ -130,10 +129,7 @@ resource "azurerm_cosmosdb_account" "cos" {
     failover_priority = 0
   }
 
-  # NOTE: Some provider versions don’t support 'enable_free_tier'.
-  # If you’re on a version that supports it, you can add:
-  # enable_free_tier = var.cosmos_enable_free_tier
-
+  # (Do not set enable_free_tier here to avoid provider-compat issues)
   public_network_access_enabled = var.cosmos_public_network_access_enabled
   tags                          = var.tags
 }
@@ -150,27 +146,32 @@ resource "azurerm_cosmosdb_mongo_database" "cos_db" {
 ############################
 
 locals {
-  pg_password  = var.pg_admin_password != null ? var.pg_admin_password : try(random_password.pg_admin[0].result, null)
+  pg_password  = var.pg_admin_password  != null ? var.pg_admin_password  : try(random_password.pg_admin[0].result, null)
   sql_password = var.sql_admin_password != null ? var.sql_admin_password : try(random_password.sql_admin[0].result, null)
 
+  # Postgres (NOTE: updated reference to the corrected resource)
   pg_conn = var.db_engine == "postgres" ? (
-    "Host=${azurerm_postgresql_flexible_server.pg[0].fqdn};Port=5432;Database=${azurerm_postgresql_flexible_database.pg_db[0].name};User Id=${var.pg_admin_username};Password=${local.pg_password};Ssl Mode=Require"
+    "Host=${azurerm_postgresql_flexible_server.pg[0].fqdn};" +
+    "Port=5432;Database=${azurerm_postgresql_flexible_server_database.pg_db[0].name};" +
+    "User Id=${var.pg_admin_username};Password=${local.pg_password};Ssl Mode=Require"
   ) : null
 
+  # MSSQL (ADO.NET)
   sql_conn = var.db_engine == "mssql" ? (
-    "Server=tcp:${azurerm_mssql_server.sql[0].fully_qualified_domain_name},1433;Initial Catalog=${azurerm_mssql_database.sql_db[0].name};Persist Security Info=False;User ID=${var.sql_admin_username};Password=${local.sql_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
+    "Server=tcp:${azurerm_mssql_server.sql[0].fully_qualified_domain_name},1433;" +
+    "Initial Catalog=${azurerm_mssql_database.sql_db[0].name};" +
+    "Persist Security Info=False;User ID=${var.sql_admin_username};" +
+    "Password=${local.sql_password};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
   ) : null
 
-  cosmos_conn_raw = try(azurerm_cosmosdb_account.cos[0].connection_strings[0], null)
-  cosmos_key      = try(azurerm_cosmosdb_account.cos[0].primary_key, null)
-  cosmos_host     = "${azurerm_cosmosdb_account.cos[0].name}.mongo.cosmos.azure.com:10255"
+  # Cosmos Mongo: build from account + primary_key (no deprecated attributes)
+  cosmos_key  = try(azurerm_cosmosdb_account.cos[0].primary_key, null)
+  cosmos_host = "${azurerm_cosmosdb_account.cos[0].name}.mongo.cosmos.azure.com:10255"
 
-  cosmos_conn = var.db_engine == "cosmos_mongo" ? coalesce(
-    local.cosmos_conn_raw,
-    (local.cosmos_key != null
+  cosmos_conn = var.db_engine == "cosmos_mongo" ? (
+    local.cosmos_key != null
       ? "mongodb://:${local.cosmos_key}@${local.cosmos_host}/${var.db_name}?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=${var.name_prefix}"
       : null
-    )
   ) : null
 
   selected_conn = coalesce(local.pg_conn, local.sql_conn, local.cosmos_conn)
