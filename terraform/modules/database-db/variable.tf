@@ -11,7 +11,7 @@ variable "db_engine" {
 }
 
 variable "name_prefix" {
-  description = "Unique name prefix per engine/account/server."
+  description = "Unique prefix per database resource."
   type        = string
 }
 
@@ -21,17 +21,17 @@ variable "db_name" {
 }
 
 variable "resource_group_name" {
-  description = "Name of the resource group."
   type        = string
+  description = "Azure Resource Group name."
 }
 
 variable "location" {
-  description = "Azure region for resources."
   type        = string
+  description = "Azure region for resources."
 }
 
 variable "key_vault_id" {
-  description = "ID of the Key Vault where the connection string will be stored."
+  description = "Key Vault where the connection string will be stored."
   type        = string
 }
 
@@ -42,13 +42,13 @@ variable "kv_secret_name" {
 }
 
 variable "tags" {
-  description = "Tags to apply to resources."
+  description = "Resource tags."
   type        = map(string)
   default     = {}
 }
 
 ############################
-# Postgres options
+# PostgreSQL options
 ############################
 variable "pg_version" {
   type    = string
@@ -71,9 +71,9 @@ variable "pg_backup_retention_days" {
 }
 
 variable "pg_high_availability" {
-  description = "Disabled | ZoneRedundant | SameZone"
   type        = string
   default     = "Disabled"
+  description = "Disabled | ZoneRedundant | SameZone"
 }
 
 variable "pg_zone" {
@@ -89,7 +89,7 @@ variable "pg_public_access_enabled" {
 variable "pg_temp_allow_all_firewall" {
   type        = bool
   default     = true
-  description = "Temporary: allow all IPs for PostgreSQL; set to false for production."
+  description = "Temp: allow all IPs; turn off in production."
 }
 
 variable "pg_admin_username" {
@@ -157,4 +157,18 @@ variable "sql_db_zone_redundant" {
 variable "cosmos_public_network_access_enabled" {
   type    = bool
   default = true
+}
+
+# 👇 NEW (important)
+variable "cosmos_admin_username" {
+  description = "Username for Cosmos Mongo authentication. Normally not changed."
+  type        = string
+  default     = "cosmosadmin"
+}
+
+variable "cosmos_admin_password" {
+  description = "Admin password for Cosmos Mongo. If null, Terraform auto-generates a strong password."
+  type        = string
+  default     = null
+  sensitive   = true
 }
