@@ -139,21 +139,13 @@ resource "azurerm_cosmosdb_mongo_database" "cos_db" {
 }
 
 #########################################
-# CONNECTION STRINGS (ALL ENGINES)
+# CONNECTION STRINGS
 #########################################
 
 locals {
 
-  #########################################
-  # Postgres & MSSQL passwords
-  #########################################
-
   pg_password  = var.pg_admin_password  != null ? var.pg_admin_password  : try(random_password.pg_admin[0].result, null)
   sql_password = var.sql_admin_password != null ? var.sql_admin_password : try(random_password.sql_admin[0].result, null)
-
-  #########################################
-  # Postgres connection string
-  #########################################
 
   pg_conn = var.db_engine == "postgres" ? format(
     "Host=%s;Port=5432;Database=%s;User Id=%s;Password=%s;Ssl Mode=Require",
@@ -162,10 +154,6 @@ locals {
     var.pg_admin_username,
     local.pg_password
   ) : null
-
-  #########################################
-  # MSSQL connection string
-  #########################################
 
   sql_conn = var.db_engine == "mssql" ? format(
     "Server=tcp:%s,1433;Initial Catalog=%s;Persist Security Info=False;User ID=%s;Password=%s;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;",
@@ -176,29 +164,25 @@ locals {
   ) : null
 
   #########################################
-  # CosmosDB (MongoDB) FIXED CONNECTION STRING
+  # FIXED COSMOS MONGODB CONNECTION STRING
   #########################################
 
   cosmos_key  = var.db_engine == "cosmos_mongo" ? try(azurerm_cosmosdb_account.cos[0].primary_key, null) : null
-  cosmos_host = var.db_engine == "cosmos_mongo" ? format("%s.mongo.cosmos.azure.com:10255", azurerm_cosmosdb_account.cos[0].name) : null
   cosmos_user = var.db_engine == "cosmos_mongo" ? azurerm_cosmosdb_account.cos[0].name : null
+  cosmos_host = var.db_engine == "cosmos_mongo" ? format("%s.mongo.cosmos.azure.com:10255", cosmos_user) : null
 
   cosmos_conn = var.db_engine == "cosmos_mongo" ? (
-    local.cosmos_key != null && local.cosmos_host != null
+    cosmos_key != null && cosmos_host != null
       ? format(
-          "mongodb://%s:%s@%s/%s?ssl=true&retrywrites=false&maxIdleTimeMS=120000&appName=%s",
-          local.cosmos_user,
-          local.cosmos_key,
-          local.cosmos_host,
+          "mongodb://%s:%s@%s/%s?ssl=true&retrywrites=false&authSource=admin&maxIdleTimeMS=120000&appName=%s",
+          cosmos_user,
+          cosmos_key,
+          cosmos_host,
           var.db_name,
-          local.cosmos_user
+          cosmos_user
         )
       : null
   ) : null
-
-  #########################################
-  # FINAL selected connection
-  #########################################
 
   selected_conn = coalesce(local.pg_conn, local.sql_conn, local.cosmos_conn)
 }
